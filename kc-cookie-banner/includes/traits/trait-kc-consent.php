@@ -155,7 +155,7 @@ trait KC_Consent_Trait
             );
 
             $html = preg_replace(
-                '~<noscript\b[^>]*>.*?' . preg_quote($gtm_id !== '' ? $gtm_id : 'GTM-', '~') . '.*?</noscript\s*>~is',
+                '~<noscript\b[^>]*>(?:(?!</noscript>).)*?' . preg_quote($gtm_id !== '' ? $gtm_id : 'GTM-', '~') . '(?:(?!</noscript>).)*?</noscript\s*>~is',
                 '',
                 $html
             );
