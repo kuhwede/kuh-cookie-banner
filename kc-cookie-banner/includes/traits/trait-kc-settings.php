@@ -56,6 +56,9 @@ trait KC_Settings_Trait
                 'link'                  => '#888888',
                 'border'         => '#dddddd',
             ),
+            'cookies_essential'  => array(),
+            'cookies_statistics' => array(),
+            'cookies_marketing'  => array(),
             'rules'            => array(
                 'statistics'     => "google-analytics.com\nanalytics.google.com\ngoogletagmanager.com/gtag/js\nmatomo",
                 'marketing'      => "connect.facebook.net\nfacebook.com/tr\ndoubleclick.net\nsnap.licdn.com\ntiktok.com\nstatic.hotjar.com\nscript.hotjar.com",
@@ -172,6 +175,36 @@ trait KC_Settings_Trait
             }
         }
 
+        $invalid_cookie_lines = array();
+        foreach (array('cookies_essential', 'cookies_statistics', 'cookies_marketing') as $key) {
+            if (isset($input[$key])) {
+                $clean[$key] = $this->sanitize_cookie_list($input[$key], $invalid_cookie_lines);
+            }
+        }
+        if (!empty($invalid_cookie_lines)) {
+            set_transient('rkcb_cookie_warnings_' . get_current_user_id(), $invalid_cookie_lines, 300);
+        }
+
+        return $clean;
+    }
+
+    private function sanitize_cookie_list($raw, &$invalid)
+    {
+        $raw = is_string($raw) ? $raw : '';
+        $clean = array();
+        foreach (preg_split('/\r\n|\r|\n/', $raw) as $line) {
+            $name = trim($line);
+            if ($name === '') {
+                continue;
+            }
+            if (strlen($name) > 100 || !preg_match('/^[A-Za-z0-9_.\-]+\*?$/D', $name)) {
+                $invalid[] = substr($name, 0, 80);
+                continue;
+            }
+            if (!in_array($name, $clean, true)) {
+                $clean[] = $name;
+            }
+        }
         return $clean;
     }
 
@@ -182,10 +215,27 @@ trait KC_Settings_Trait
         }
 
         $settings = $this->settings();
+        $cookie_warning_key = 'rkcb_cookie_warnings_' . get_current_user_id();
+        $cookie_warnings = get_transient($cookie_warning_key);
+        if (is_array($cookie_warnings) && !empty($cookie_warnings)) {
+            delete_transient($cookie_warning_key);
+        } else {
+            $cookie_warnings = array();
+        }
         ?>
         <div class="wrap">
             <h1>RK Cookie Banner</h1>
             <p>Passen Sie hier die Bannertexte an und konfigurieren Sie die externen Dienste.</p>
+            <?php if (!empty($cookie_warnings)) : ?>
+                <div class="notice notice-error">
+                    <p><strong>Folgende Cookie-Zeilen wurden verworfen</strong> (erlaubt sind a-z, A-Z, 0-9, _ - . sowie optional ein abschließendes * bei max. 100 Zeichen):</p>
+                    <ul>
+                        <?php foreach ($cookie_warnings as $bad_line) : ?>
+                            <li><code><?php echo esc_html($bad_line); ?></code></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
             <div class="notice notice-warning inline">
                 <p><strong>GTM:</strong> Der Container wird nach Zustimmung zu Marketing freigegeben. Das Plugin setzt <code>analytics_storage</code> ohne Statistik-Zustimmung auf <code>denied</code> und blockiert direkte GA-Loader bis zur Statistik-Einwilligung. Analytics-Tags im GTM müssen zusätzlich eine Statistik-Einwilligungsprüfung erhalten. Consent Mode im Advanced-Modus kann trotz <code>denied</code> cookielose Anfragen senden; wenn vor Statistik-Zustimmung gar keine Analytics-Anfragen erfolgen sollen, müssen diese Tags im GTM strikt bis zur Statistik-Zustimmung zurückgehalten werden. <strong>Hotjar und Facebook Pixel:</strong> Beide Wrapper müssen die Kategorie <code>marketing</code> verwenden. Das Plugin stellt auf dieser Subdomain eine kompatible <code>NrCookieHandler.queue()</code>-Funktion bereit. Die IDs sind optional; gängige GTM-, Hotjar- und Facebook-Snippets werden automatisch erkannt. Tragen Sie eine ID nur ein, wenn ein individuelles Snippet nicht erkannt wird.</p>
             </div>
@@ -324,6 +374,23 @@ trait KC_Settings_Trait
                             <td><textarea class="large-text code" rows="5" id="rkcb-rule-<?php echo esc_attr($key); ?>" name="<?php echo esc_attr(self::OPTION); ?>[rules][<?php echo esc_attr($key); ?>]"><?php echo esc_textarea($settings['rules'][$key]); ?></textarea></td>
                         </tr>
                     <?php endforeach; ?>
+                </table>
+
+                <h2>Cookie-Listen (manuelle Verwaltung)</h2>
+                <p>Pro Zeile genau ein Cookie-Name. Erlaubt sind a-z, A-Z, 0-9, _ - . sowie optional ein abschließendes * für Präfix-Abgleich (z. B. <code>_hjSession*</code>). Ist für Statistik bzw. Marketing keine Einwilligung vorhanden, löscht das Plugin die hier eingetragenen Cookies im Browser der Besucher. Essenzielle Cookies werden nie gelöscht. HttpOnly-Cookies können per JavaScript nicht gelöscht werden.</p>
+                <table class="form-table" role="presentation">
+                    <tr>
+                        <th scope="row"><label for="rkcb-cookies-essential">Essentiell</label></th>
+                        <td><textarea class="large-text code" rows="4" id="rkcb-cookies-essential" name="<?php echo esc_attr(self::OPTION); ?>[cookies_essential]"><?php echo esc_textarea(implode("\n", (array) $settings['cookies_essential'])); ?></textarea><p class="description">Wird nie gelöscht.</p></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="rkcb-cookies-statistics">Analytics (Statistiken)</label></th>
+                        <td><textarea class="large-text code" rows="4" id="rkcb-cookies-statistics" name="<?php echo esc_attr(self::OPTION); ?>[cookies_statistics]"><?php echo esc_textarea(implode("\n", (array) $settings['cookies_statistics'])); ?></textarea></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="rkcb-cookies-marketing">Marketing</label></th>
+                        <td><textarea class="large-text code" rows="4" id="rkcb-cookies-marketing" name="<?php echo esc_attr(self::OPTION); ?>[cookies_marketing]"><?php echo esc_textarea(implode("\n", (array) $settings['cookies_marketing'])); ?></textarea></td>
+                    </tr>
                 </table>
 
                 <?php submit_button('Einstellungen speichern'); ?>
